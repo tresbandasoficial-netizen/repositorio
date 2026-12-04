@@ -26,6 +26,9 @@ export type PedidoFacturable = {
   // Artículos del pedido ("ADIDAS Conjunto Essentials / Talla M"), para
   // mostrarlos al elegir el pedido y armar el artículo del envío.
   articulos: string[]
+  // Fotos de las prendas (una por artículo, en el mismo orden; solo las que tienen foto),
+  // para reconocer el pedido a simple vista al facturar.
+  imagenes: string[]
 }
 
 // Pedidos entregados y sin factura de un cliente, dentro de la sede del usuario
@@ -36,7 +39,7 @@ export async function getPedidosFacturablesAction(clienteId: string): Promise<Pe
 
   let q = supabase
     .from('pedidos')
-    .select('id, numero_orden, total, fecha_creacion, sede_id, sedes(codigo), pedido_items(marca, descripcion, talla, cantidad)')
+    .select('id, numero_orden, total, fecha_creacion, sede_id, sedes(codigo), pedido_items(id, marca, descripcion, talla, cantidad, imagen_url, articulos(fotos))')
     .eq('cliente_id', clienteId)
     .neq('estado', 'cancelado')
     .is('factura_id', null)
@@ -55,6 +58,15 @@ export async function getPedidosFacturablesAction(clienteId: string): Promise<Pe
     articulos: ((p.pedido_items ?? []) as any[]).map(it =>
       `${it.marca} ${it.descripcion}${it.talla ? ` / Talla ${it.talla}` : ''}${it.cantidad > 1 ? ` x${it.cantidad}` : ''}`.trim()
     ),
+    // La foto del pedido o, si no la tiene, la del catálogo del artículo.
+    imagenes: ((p.pedido_items ?? []) as any[])
+      .slice().sort((a, b) => String(a.id).localeCompare(String(b.id)))
+      .map(it => {
+        const art = Array.isArray(it.articulos) ? it.articulos[0] : it.articulos
+        const foto = it.imagen_url || (Array.isArray(art?.fotos) ? art.fotos[0] : null)
+        return (foto as string | null) ?? null
+      })
+      .filter((f): f is string => !!f),
   }))
   if (pedidos.length === 0) return []
 
@@ -75,6 +87,7 @@ export async function getPedidosFacturablesAction(clienteId: string): Promise<Pe
     sede_id: p.sede_id,
     sede_codigo: p.sede_codigo,
     articulos: p.articulos,
+    imagenes: p.imagenes,
   }))
 }
 

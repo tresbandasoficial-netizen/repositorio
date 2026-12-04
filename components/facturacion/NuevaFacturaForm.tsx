@@ -1,5 +1,6 @@
 'use client'
 
+import { FotoConPreview } from '@/components/pedidos/FotoConPreview'
 import { useState, useEffect, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -467,6 +468,21 @@ export function NuevaFacturaForm({ sedes, asesorNombre = '' }: { sedes: SedeOpci
                       }`}>
                       <label className="flex items-center gap-3 cursor-pointer">
                         <input type="checkbox" checked={seleccionados.has(p.id)} onChange={() => toggle(p.id)} className="w-4 h-4 accent-blue-600" />
+                        {/* Fotos de lo que trae el pedido, para reconocerlo a simple vista */}
+                        {p.imagenes.length > 0 ? (
+                          <div className="flex -space-x-2 flex-none">
+                            {p.imagenes.slice(0, 3).map((src, i) => (
+                              <FotoConPreview key={i} src={src} className="w-14 h-14 rounded-lg object-cover border-2 border-white shadow-sm bg-gray-50" />
+                            ))}
+                            {p.imagenes.length > 3 && (
+                              <span className="w-14 h-14 rounded-lg border-2 border-white bg-gray-100 text-xs font-semibold text-gray-500 flex items-center justify-center">
+                                +{p.imagenes.length - 3}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="w-14 h-14 rounded-lg bg-gray-50 border border-dashed border-gray-200 text-[10px] text-gray-300 flex items-center justify-center flex-none text-center leading-tight">Sin foto</span>
+                        )}
                         <div className="flex-1 min-w-0">
                           <p className="font-mono text-sm font-medium text-gray-900">
                             {p.numero_orden}
