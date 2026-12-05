@@ -41,6 +41,7 @@ export type FilaMision = {
   deOctubre: number
   porFacturar: number
   porFacturarN: number
+  ajuste: number       // abonos que el dueño sumó a mano como venta (ya incluidos en `valor`)
 }
 
 const dias = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000)
@@ -70,6 +71,7 @@ export async function calcularMisionNavidad() {
     deOctubre: Number(f.facturado_de_antes),
     porFacturar: Number(f.por_facturar),
     porFacturarN: Number(f.por_facturar_n),
+    ajuste: 0,
   })
   const filas = ((data ?? []) as FilaSql[]).map(f => aFila(f, 'Bucaramanga')).sort((a, b) => b.valor - a.valor)
 
@@ -80,8 +82,26 @@ export async function calcularMisionNavidad() {
   })
   if (errorSR) throw new Error(`Misión Navidad: no se pudo calcular lo de Luisa (${errorSR.message})`)
   const luisa = ((dataSR ?? []) as FilaSql[]).find(f => f.asesor_id === LUISA_SR_ID)
+
+  // Ajustes manuales del dueño (tabla mision_navidad_ajustes, mig. 222): abonos de cartera que cuentan
+  // como VENTA de una asesora en el ranking del viaje. Suman solo al ranking, no a la meta de $650M.
+  const { data: ajustesRaw, error: errorAjustes } = await (admin as any) // eslint-disable-line @typescript-eslint/no-explicit-any
+    .from('mision_navidad_ajustes')
+    .select('id, asesor_id, monto, motivo, creado_en')
+    .order('creado_en')
+  if (errorAjustes) throw new Error(`Misión Navidad: no se pudieron leer los ajustes (${errorAjustes.message})`)
+  const ajustes = ((ajustesRaw ?? []) as Array<{ id: string; asesor_id: string; monto: number | string; motivo: string; creado_en: string }>)
+    .map(a => ({ ...a, monto: Number(a.monto) }))
+  const ajustePorAsesor = new Map<string, number>()
+  for (const a of ajustes) ajustePorAsesor.set(a.asesor_id, (ajustePorAsesor.get(a.asesor_id) ?? 0) + a.monto)
+
   const ranking = [...filas.filter(f => !f.esAdmin), ...(luisa ? [aFila(luisa, 'Santa Rosa')] : [])]
+    .map(f => {
+      const aj = f.id ? (ajustePorAsesor.get(f.id) ?? 0) : 0
+      return aj ? { ...f, valor: f.valor + aj, ajuste: aj } : f
+    })
     .sort((a, b) => b.valor - a.valor)
+  const totalAjustes = ranking.reduce((s, f) => s + f.ajuste, 0)
   const deAdmins = filas.filter(f => f.esAdmin)
 
   const total = filas.reduce((s, f) => s + f.valor, 0)
@@ -94,6 +114,8 @@ export async function calcularMisionNavidad() {
     hoy,
     terminada: hoy > HASTA,
     ranking,
+    ajustes,
+    totalAjustes,
     deAdmins,
     totalAdmins: deAdmins.reduce((s, f) => s + f.valor, 0),
     total,

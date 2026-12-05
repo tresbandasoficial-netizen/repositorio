@@ -763,7 +763,9 @@ export type RegistrarPagoResult =
 
 export async function registrarPagoAction(
   pedidoId: string,
-  data: { monto: number; metodo: MetodoPago; fecha: string; notas: string; cuenta_id?: string | null }
+  data: { monto: number; metodo: MetodoPago; fecha: string; notas: string; cuenta_id?: string | null },
+  // sinRedirect: lo usa el botón "Abonar" de la lista y la galería (se queda en la misma pantalla).
+  sinRedirect = false,
 ): Promise<RegistrarPagoResult> {
   const sesion = await getSesion()
   if (sesion.rol === 'visor') return { ok: false, error: 'Sin permisos para registrar pagos' }
@@ -801,6 +803,12 @@ export async function registrarPagoAction(
 
   if (error) return { ok: false, error: error.message }
 
+  if (sinRedirect) {
+    revalidatePath('/pedidos')
+    revalidatePath('/pedidos/galeria')
+    revalidatePath(`/pedidos/${pedidoId}`)
+    return { ok: true }
+  }
   redirect(`/pedidos/${pedidoId}`)
 }
 

@@ -8,6 +8,7 @@ import { EstadoBadge } from './EstadoBadge'
 import { SEGMENTO_CONFIG } from '@/components/recompras/BadgeSegmento'
 import { FotoConPreview } from './FotoConPreview'
 import { AvisarLlegoButton } from './AvisarLlegoButton'
+import { AbonarInline } from './AbonarInline'
 import { formatCOP, formatFecha, formatHora } from '@/lib/utils/format'
 import { formatearTelefono } from '@/lib/utils/phone'
 import { ChevronRight, Loader2 } from 'lucide-react'
@@ -246,6 +247,9 @@ export function PedidoCard({ pedido, esAdmin, seleccionado = false, onToggleSele
               saldo={saldo}
               className="mt-1.5"
             />
+            {pedido.estado !== 'cancelado' && (
+              <AbonarInline pedidoId={pedido.id} numeroOrden={pedido.numero_orden} clienteNombre={pedido.cliente_nombre} saldo={saldo} sedeCodigo={pedido.sede_codigo} className="mt-1.5" />
+            )}
           </div>
         </div>
       </div>
@@ -306,6 +310,9 @@ export function PedidoCard({ pedido, esAdmin, seleccionado = false, onToggleSele
             <p className="text-xs text-red-500 font-medium">Saldo: {formatCOP(saldo)}</p>
           ) : (
             <p className="text-xs text-emerald-600 font-medium">Pagado</p>
+          )}
+          {pedido.estado !== 'cancelado' && (
+            <AbonarInline pedidoId={pedido.id} numeroOrden={pedido.numero_orden} clienteNombre={pedido.cliente_nombre} saldo={saldo} sedeCodigo={pedido.sede_codigo} className="mt-1" />
           )}
         </div>
         {esAdmin && (

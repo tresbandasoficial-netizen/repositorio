@@ -10,6 +10,7 @@ import { cambiarEstadoInlineAction, cambiarEstadoPrendaAction, marcarLlegadaPren
 import { transicionesDisponibles } from '@/lib/domain/estados'
 import { ESTADO_LABELS, EstadoPedido } from '@/types'
 import { SEGMENTO_CONFIG } from '@/components/recompras/BadgeSegmento'
+import { AbonarInline } from './AbonarInline'
 import { AvisarLlegoButton } from './AvisarLlegoButton'
 import { BuscarEnFacturas } from './BuscarEnFacturas'
 import { formatCOP, formatFecha } from '@/lib/utils/format'
@@ -553,6 +554,9 @@ export function GaleriaPedidos({
         </div>
 
         <div className="px-4 pb-4 space-y-2">
+          {sel.pedido.estado !== 'cancelado' && (
+            <AbonarInline pedidoId={sel.pedido.id} numeroOrden={sel.pedido.numero_orden} clienteNombre={sel.pedido.cliente_nombre} saldo={saldoSel} sedeCodigo={sel.pedido.sede_codigo} ancho />
+          )}
           <AvisarLlegoButton
             estado={sel.pedido.estado}
             telefono={sel.pedido.cliente_telefono}

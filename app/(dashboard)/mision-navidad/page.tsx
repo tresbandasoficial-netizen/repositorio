@@ -27,7 +27,7 @@ export default async function MisionNavidadPage() {
   const esAdminVista = sesion.rol === 'admin'
 
   const {
-    ranking, deAdmins, totalAdmins, total, deOctubre, credito, porFacturar, porFacturarN,
+    ranking, ajustes, totalAjustes, deAdmins, totalAdmins, total, deOctubre, credito, porFacturar, porFacturarN,
     pct, totalDias, transcurridos, pctTiempo, ritmoDiario, proyeccion, falta,
   } = await calcularMisionNavidad()
 
@@ -135,6 +135,15 @@ export default async function MisionNavidadPage() {
         </CardContent>
       </Card>
 
+      {totalAjustes > 0 && (
+        <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3">
+          El ranking del viaje incluye {formatCOP(totalAjustes)} de abonos de cartera que la administración sumó como venta
+          {esAdminVista
+            ? `: ${ajustes.map(a => `${a.motivo.split(' — ')[0]} (${formatCOP(a.monto)})`).join('; ')}.`
+            : '.'}
+          {' '}No suman a la meta de {formatCOP(META)} de Bucaramanga.
+        </p>
+      )}
       {esAdminVista && totalAdmins > 0 && (
         <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3">
           La meta incluye {formatCOP(totalAdmins)} vendidos por administradores ({deAdmins.filter(f => f.valor > 0).map(f => f.asesor).join(', ')}).
