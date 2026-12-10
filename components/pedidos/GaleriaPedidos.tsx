@@ -92,6 +92,7 @@ export function GaleriaPedidos({
   facturasCompraPorPedido = {},
   q,
   marca,
+  estadoFiltro,
   esAdmin = false,
   puedeSeleccionar,
 }: {
@@ -104,6 +105,8 @@ export function GaleriaPedidos({
   q?: string
   // Marca filtrada: igual que con el código, se muestran solo sus artículos.
   marca?: string
+  // Estado filtrado: cada artículo se muestra solo si ÉL está en ese estado (no su pedido).
+  estadoFiltro?: string
   esAdmin?: boolean
   // Asesores también seleccionan (crear envío / marcar llegada); el visor no.
   puedeSeleccionar?: boolean
@@ -284,8 +287,15 @@ export function GaleriaPedidos({
         })
       }
     }
+    // Al filtrar por estado manda el de la tarjeta: de un pedido con un artículo comprado y otro
+    // pendiente, en "Pendiente" sale solo el que falta y en "Comprado" solo el que ya se compró.
+    if (estadoFiltro && ['pendiente', 'comprado', 'usa', 'bucaramanga', 'santa_rosa'].includes(estadoFiltro)) {
+      return out.filter(t => t.estado === estadoFiltro)
+    }
+    // Igual en "Sin comprar": los artículos que ya se compraron no salen.
+    if (estadoFiltro === 'sin_compra' && vista === 'articulo') return out.filter(t => !t.comprado)
     return out
-  }, [pedidos, itemsPorPedido, vista, q, marca])
+  }, [pedidos, itemsPorPedido, vista, q, marca, estadoFiltro])
 
   const sel = tiles.find(t => t.ref === selRef) ?? tiles[0] ?? null
 

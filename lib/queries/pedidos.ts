@@ -82,6 +82,9 @@ export type PedidosResult = {
   totalPaginas: number
 }
 
+// Estados que puede llevar una prenda por separado (entregar y cancelar son del pedido completo).
+export const ESTADOS_POR_PRENDA: EstadoPedido[] = ['pendiente', 'comprado', 'usa', 'bucaramanga', 'santa_rosa']
+
 export async function getPedidos(filtros?: {
   estado?: EstadoPedido
   sede?: string
@@ -96,6 +99,8 @@ export async function getPedidos(filtros?: {
   fecha_desde?: string
   fecha_hasta?: string
   porPagina?: number   // la galería usa 30 (cuadrícula de 6×5)
+  // Galería: el filtro de estado mira cada PRENDA, no solo el pedido (ver abajo).
+  porPrenda?: boolean
 }): Promise<PedidosResult> {
   const supabase = await createClient()
   const porPagina = filtros?.porPagina ?? PAGE_SIZE
@@ -119,7 +124,24 @@ export async function getPedidos(filtros?: {
     ? query.order('fecha_estado', { ascending: false, nullsFirst: false })
     : query.order('fecha_creacion', { ascending: false })
 
-  if (filtros?.estado)      query = query.eq('estado', filtros.estado)
+  // Un pedido queda en el estado de su prenda MÁS ATRASADA (mig. 205): uno con una prenda
+  // comprada y otra pendiente es "pendiente", y su prenda comprada no salía al filtrar por
+  // Comprado. Con `porPrenda` se suman esos pedidos (los que tienen alguna prenda en ese estado).
+  let idsMezclados: string[] = []
+  if (filtros?.porPrenda && filtros.estado && ESTADOS_POR_PRENDA.includes(filtros.estado)) {
+    const { data: prendas, error: errPrendas } = await supabase
+      .from('pedido_items')
+      .select('pedido_id, pedidos!pedido_items_pedido_id_fkey!inner(estado)')
+      .eq('estado', filtros.estado)
+      .not('pedidos.estado', 'in', `(${filtros.estado},cancelado,entregado)`)
+    if (errPrendas) throw new Error(`Error cargando las prendas por estado: ${errPrendas.message}`)
+    idsMezclados = [...new Set(((prendas ?? []) as Array<{ pedido_id: string }>).map(p => p.pedido_id))]
+  }
+  if (filtros?.estado) {
+    query = idsMezclados.length > 0
+      ? query.or(`estado.eq.${filtros.estado},id.in.(${idsMezclados.join(',')})`)
+      : query.eq('estado', filtros.estado)
+  }
   if (filtros?.sede)        query = query.eq('sede_codigo', filtros.sede)
   // Varias sedes a la vez (ej: asesores de TR ven también SR en la galería)
   if (filtros?.sedes?.length) query = query.in('sede_codigo', filtros.sedes)

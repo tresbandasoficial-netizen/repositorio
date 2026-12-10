@@ -133,6 +133,7 @@ export default async function GaleriaPedidosPage({
 
   const resultado = await getPedidos({
     estado: (soloSinCompra || soloSinFactura) ? undefined : (params.estado as EstadoPedido | undefined),
+    porPrenda: true,
     sinCompra: soloSinCompra,
     sinFactura: soloSinFactura,
     q:      params.q,
@@ -413,6 +414,7 @@ export default async function GaleriaPedidosPage({
           facturasCompraPorPedido={facturasCompraPorPedido}
           q={params.q}
           marca={params.marca}
+          estadoFiltro={params.estado}
           esAdmin={esAdmin}
           puedeSeleccionar={usuario.rol !== 'visor'}
         />
