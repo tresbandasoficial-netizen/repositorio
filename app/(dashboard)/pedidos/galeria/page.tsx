@@ -72,6 +72,13 @@ function marcarComprados(
   items.forEach((it, idx) => { it.comprado = restante[idx] <= 0 })
 }
 
+// Factura de VENTA (la del cliente). Va aparte del estado para poder combinarlos.
+const FACTURACION = [
+  { value: '',   label: 'Facturados y sin facturar' },
+  { value: 'no', label: '📝 Sin facturar' },
+  { value: 'si', label: '✅ Ya facturados' },
+]
+
 const ESTADOS: Array<{ value: string; label: string }> = [
   { value: '',            label: 'Todos los estados' },
   // No es un estado: son los pedidos a los que NUNCA se les registró la compra,
@@ -91,7 +98,7 @@ const ESTADOS: Array<{ value: string; label: string }> = [
 export default async function GaleriaPedidosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ estado?: string; q?: string; marca?: string; pagina?: string; desde?: string; hasta?: string; sede?: string }>
+  searchParams: Promise<{ estado?: string; q?: string; marca?: string; pagina?: string; desde?: string; hasta?: string; sede?: string; facturado?: string }>
 }) {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -116,6 +123,7 @@ export default async function GaleriaPedidosPage({
   // Filtro explícito de sede (chips TR/SR/CR): cuando viene, manda sobre el
   // alcance por defecto del asesor.
   const sedeFiltro = ['TR', 'SR', 'CR'].includes(params.sede ?? '') ? params.sede : undefined
+  const facturadoFiltro = params.facturado === 'si' || params.facturado === 'no' ? params.facturado : undefined
 
   // Contador de pedidos SIN FACTURA DE COMPRA (solo admin): mismos criterios
   // del filtro "⚠ Falta comprar" para que el número cuadre con lo que sale al
@@ -136,6 +144,7 @@ export default async function GaleriaPedidosPage({
     porPrenda: true,
     sinCompra: soloSinCompra,
     sinFactura: soloSinFactura,
+    facturado: facturadoFiltro,
     q:      params.q,
     marca:  params.marca,
     fecha_desde: params.desde,
@@ -245,13 +254,14 @@ export default async function GaleriaPedidosPage({
 
   function urlCon(cambios: Record<string, string | undefined>) {
     const p = new URLSearchParams()
-    const merged = { estado: params.estado, q: params.q, marca: params.marca, desde: params.desde, hasta: params.hasta, sede: sedeFiltro, pagina: undefined as string | undefined, ...cambios }
+    const merged = { estado: params.estado, q: params.q, marca: params.marca, desde: params.desde, hasta: params.hasta, sede: sedeFiltro, facturado: facturadoFiltro, pagina: undefined as string | undefined, ...cambios }
     if (merged.estado) p.set('estado', merged.estado)
     if (merged.q) p.set('q', merged.q)
     if (merged.desde) p.set('desde', merged.desde)
     if (merged.hasta) p.set('hasta', merged.hasta)
     if (merged.marca) p.set('marca', merged.marca)
     if (merged.sede) p.set('sede', merged.sede)
+    if (merged.facturado) p.set('facturado', merged.facturado)
     if (merged.pagina && merged.pagina !== '1') p.set('pagina', merged.pagina)
     const qs = p.toString()
     return `/pedidos/galeria${qs ? `?${qs}` : ''}`
@@ -296,6 +306,16 @@ export default async function GaleriaPedidosPage({
         >
           {ESTADOS.map(e => <option key={e.value} value={e.value}>{e.label}</option>)}
         </AutoSubmitSelect>
+        {/* Factura de venta: separa lo ya facturado de lo que falta facturar */}
+        <AutoSubmitSelect
+          name="facturado"
+          defaultValue={facturadoFiltro ?? ''}
+          className={`rounded-xl border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+            facturadoFiltro ? 'border-emerald-300 bg-emerald-50 text-emerald-800 font-medium' : 'border-gray-200 bg-white'
+          }`}
+        >
+          {FACTURACION.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+        </AutoSubmitSelect>
         <input
           type="search"
           name="q"
@@ -329,7 +349,7 @@ export default async function GaleriaPedidosPage({
         {/* La marca y la sede viajan en el form para no perderlas al filtrar */}
         {params.marca && <input type="hidden" name="marca" value={params.marca} />}
         {sedeFiltro && <input type="hidden" name="sede" value={sedeFiltro} />}
-        {(params.estado || params.q || params.marca || params.desde || params.hasta || sedeFiltro) && (
+        {(params.estado || params.q || params.marca || params.desde || params.hasta || sedeFiltro || facturadoFiltro) && (
           <Link
             href="/pedidos/galeria"
             className="px-4 py-2.5 text-sm font-medium text-gray-500 hover:text-gray-700 border border-gray-200 rounded-xl bg-white hover:bg-gray-50 transition-colors"

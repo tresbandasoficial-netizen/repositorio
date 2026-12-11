@@ -23,6 +23,13 @@ const ESTADOS: Array<{ value: EstadoPedido | 'sin_factura' | 'sin_compra' | ''; 
   { value: 'cancelado',   label: ESTADO_LABELS.cancelado },
 ]
 
+// Factura de VENTA (la del cliente). Va aparte del estado para poder combinarlos.
+const FACTURACION = [
+  { value: '',   label: 'Facturados y sin facturar' },
+  { value: 'no', label: '📝 Sin facturar' },
+  { value: 'si', label: '✅ Ya facturados' },
+]
+
 const SEDES = [
   { value: '', label: 'Todas las sedes' },
   { value: 'TR', label: 'Bucaramanga (TR)' },
@@ -58,6 +65,7 @@ export function PedidosList({ resultado, esAdmin }: PedidosListProps) {
   const soloAlertas   = searchParams.get('alerta') === '1'
   const fechaDesde    = searchParams.get('desde')  ?? ''
   const fechaHasta    = searchParams.get('hasta')  ?? ''
+  const facturadoActual = searchParams.get('facturado') ?? ''
 
   function setFiltro(key: string, value: string) {
     const params = new URLSearchParams(searchParams.toString())
@@ -90,6 +98,7 @@ export function PedidosList({ resultado, esAdmin }: PedidosListProps) {
     if (soloAlertas)  params.set('alerta', '1')
     if (fechaDesde)   params.set('desde', fechaDesde)
     if (fechaHasta)   params.set('hasta', fechaHasta)
+    if (facturadoActual) params.set('facturado', facturadoActual)
     const qs = params.toString()
     return `/api/export/pedidos${qs ? `?${qs}` : ''}`
   }
@@ -162,6 +171,19 @@ export function PedidosList({ resultado, esAdmin }: PedidosListProps) {
           >
             {ESTADOS.map((e) => (
               <option key={e.value} value={e.value}>{e.label}</option>
+            ))}
+          </select>
+
+          <select
+            value={facturadoActual}
+            onChange={(e) => setFiltro('facturado', e.target.value)}
+            title="Factura de venta"
+            className={`flex-1 min-w-0 rounded-xl border px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 ${
+              facturadoActual ? 'border-emerald-300 bg-emerald-50 text-emerald-800 font-medium' : 'border-gray-200 bg-gray-50 text-gray-700'
+            }`}
+          >
+            {FACTURACION.map((f) => (
+              <option key={f.value} value={f.value}>{f.label}</option>
             ))}
           </select>
 

@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
   const alerta     = url.searchParams.get('alerta') === '1'
   const fechaDesde = url.searchParams.get('desde')  || undefined
   const fechaHasta = url.searchParams.get('hasta')  || undefined
+  const facturado  = url.searchParams.get('facturado') || undefined
 
   let query = supabase
     .from('vista_pedidos_asesor')
@@ -53,6 +54,8 @@ export async function GET(request: NextRequest) {
   else if (estado === 'sin_factura') query = query.not('estado', 'in', '(cancelado,entregado)').eq('sin_factura_registrada', true)
   else if (estado)                   query = query.eq('estado', estado)
   if (usuario.rol === 'admin' && sede) query = query.eq('sede_codigo', sede)
+  if (facturado === 'si') query = query.not('factura_id', 'is', null)
+  if (facturado === 'no') query = query.is('factura_id', null)
   if (alerta)           query = query.eq('en_alerta', true)
   if (fechaDesde)       query = query.gte('fecha_creacion', `${fechaDesde}T00:00:00`)
   if (fechaHasta)       query = query.lte('fecha_creacion', `${fechaHasta}T23:59:59`)

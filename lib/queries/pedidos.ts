@@ -94,6 +94,9 @@ export async function getPedidos(filtros?: {
   marca?: string
   sinCompra?: boolean
   sinFactura?: boolean   // estado "Sin factura registrada" (mig. 214)
+  // Factura de VENTA (la del cliente): 'si' = ya facturados, 'no' = sin facturar.
+  // Va aparte del estado para poder combinarlos (ej. Entregado + Sin facturar).
+  facturado?: string
   alerta?: boolean
   pagina?: number
   fecha_desde?: string
@@ -178,6 +181,11 @@ export async function getPedidos(filtros?: {
   if (filtros?.sinFactura) {
     query = query.not('estado', 'in', '(cancelado,entregado)').eq('sin_factura_registrada', true)
   }
+
+  // Facturados / sin facturar (factura de venta). Anular una factura le quita
+  // el factura_id a sus pedidos, así que vuelven a "Sin facturar" solos.
+  if (filtros?.facturado === 'si') query = query.not('factura_id', 'is', null)
+  if (filtros?.facturado === 'no') query = query.is('factura_id', null)
 
   // Filtro por MARCA: la vista expone `marcas` (array en minúsculas con la
   // marca del item o del catálogo enlazado — migración 148), así el filtro va

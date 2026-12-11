@@ -14,6 +14,7 @@ interface SearchParams {
   pagina?: string
   desde?: string
   hasta?: string
+  facturado?: string
 }
 
 export default async function PedidosPage({
@@ -40,6 +41,7 @@ export default async function PedidosPage({
     estado:       (params.estado === 'sin_factura' || params.estado === 'sin_compra' ? undefined : params.estado) as EstadoPedido | undefined,
     sinFactura:   params.estado === 'sin_factura',
     sinCompra:    params.estado === 'sin_compra',
+    facturado:    params.facturado,
     q:            params.q,
     alerta:       params.alerta === '1',
     pagina:       params.pagina ? parseInt(params.pagina) : 1,
