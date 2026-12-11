@@ -58,6 +58,7 @@ export type MetodoPago =
   | 'bancolombia_victor'
   | 'bancolombia_linda'
   | 'bancolombia_johan_gelvez'
+  | 'bancolombia_david_carreno'
   | 'bancolombia_mayra'
   | 'davivienda'
   | 'addi'
@@ -93,6 +94,7 @@ export const METODO_PAGO_LABELS: Record<MetodoPago, string> = {
   bancolombia_victor:    'Bancolombia Victor',
   bancolombia_linda:     'Bancolombia Linda',
   bancolombia_johan_gelvez: 'Bancolombia Johan Gelvez',
+  bancolombia_david_carreno: 'Bancolombia David Carreño',
   bancolombia_mayra:     'Bancolombia Mayra',
   davivienda:            'Davivienda',
   addi:                  'Addi',
@@ -117,7 +119,7 @@ export const METODOS_PAGO: MetodoPago[] = [
   'efectivo',
   'nequi_johan', 'nequi_marisol', 'nequi_luisa',
   'bancolombia_ronaldo', 'bancolombia_johan', 'bancolombia_carlos',
-  'bancolombia_cristian', 'bancolombia_huber', 'bancolombia_jhan_carlos', 'bancolombia_angel', 'bancolombia_victor', 'bancolombia_linda', 'bancolombia_johan_gelvez', 'bancolombia_mayra',
+  'bancolombia_cristian', 'bancolombia_huber', 'bancolombia_jhan_carlos', 'bancolombia_angel', 'bancolombia_victor', 'bancolombia_linda', 'bancolombia_johan_gelvez', 'bancolombia_david_carreno', 'bancolombia_mayra',
   'davivienda', 'addi', 'bold', 'bold_cucuta', 'bold_santa_rosa', 'sistecredito', 'credito',
 ]
 
@@ -131,7 +133,7 @@ export const METODOS_PAGO_POR_SEDE: Record<string, MetodoPago[]> = {
     'efectivo',
     'nequi_johan', 'nequi_marisol',
     'bancolombia_ronaldo', 'bancolombia_johan', 'bancolombia_carlos',
-    'bancolombia_cristian', 'bancolombia_huber', 'bancolombia_jhan_carlos', 'bancolombia_angel', 'bancolombia_victor', 'bancolombia_linda', 'bancolombia_johan_gelvez',
+    'bancolombia_cristian', 'bancolombia_huber', 'bancolombia_jhan_carlos', 'bancolombia_angel', 'bancolombia_victor', 'bancolombia_linda', 'bancolombia_johan_gelvez', 'bancolombia_david_carreno',
     'davivienda', 'addi', 'bold', 'sistecredito', 'credito',
   ],
   SR: ['efectivo', 'nequi_luisa', 'addi', 'sistecredito', 'bold_santa_rosa', 'credito'],
@@ -145,7 +147,7 @@ export function metodosDeSede(sedeCodigo?: string | null): MetodoPago[] {
 }
 
 // Cuentas Bancolombia que los ASESORES no ven en los selectores (31-oct-2026):
-// solo les quedan Angel, Victor, Linda y Johan Gelvez (esta última se les abrió el 24-nov-2026).
+// solo les quedan Angel, Victor, Linda, Johan Gelvez (24-nov-2026) y David Carreño (11-dic-2026).
 // El admin sigue viendo todas.
 export const BANCOLOMBIA_OCULTAS_ASESOR: MetodoPago[] = [
   'bancolombia_ronaldo', 'bancolombia_johan', 'bancolombia_carlos',

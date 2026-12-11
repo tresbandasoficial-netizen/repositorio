@@ -7,7 +7,7 @@ const SEDES_VALIDAS = ['TR', 'CR', 'SR'] as const
 const METODOS_PAGO: MetodoPago[] = [
   'efectivo', 'nequi_johan', 'nequi_marisol', 'nequi_luisa',
   'bancolombia_ronaldo', 'bancolombia_johan', 'bancolombia_carlos',
-  'bancolombia_cristian', 'bancolombia_huber', 'bancolombia_jhan_carlos', 'bancolombia_angel', 'bancolombia_victor', 'bancolombia_linda', 'bancolombia_johan_gelvez',
+  'bancolombia_cristian', 'bancolombia_huber', 'bancolombia_jhan_carlos', 'bancolombia_angel', 'bancolombia_victor', 'bancolombia_linda', 'bancolombia_johan_gelvez', 'bancolombia_david_carreno',
   'davivienda', 'addi', 'bold', 'sistecredito', 'credito',
 ]
 const VERSION_SOPORTADA = '1'
@@ -246,6 +246,8 @@ function detectarMetodo(texto: string): MetodoPago {
   if (/bancolombia.*victor|victor/.test(n))    return 'bancolombia_victor'
   // "Johan Gelvez" solo con "bancolombia" delante (antes que la regla genérica de Johan).
   if (/bancolombia.*gelvez/.test(n))           return 'bancolombia_johan_gelvez'
+  // "David Carreño" solo con "bancolombia" delante (David o Carreño sueltos pueden ser clientes).
+  if (/bancolombia.*(david|carre)/.test(n))    return 'bancolombia_david_carreno'
   // Solo con "bancolombia" delante: "Linda" suelta puede ser el nombre de una clienta.
   if (/bancolombia.*linda/.test(n))            return 'bancolombia_linda'
   if (/bancolombia.*carlos|carlos/.test(n))    return 'bancolombia_carlos'
