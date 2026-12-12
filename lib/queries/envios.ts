@@ -67,7 +67,7 @@ export async function getEnvioDetalle(id: string): Promise<EnvioDetalle | null> 
       destino:sedes!envios_destino_sede_id_fkey(nombre, codigo),
       origen:sedes!envios_origen_sede_id_fkey(nombre),
       usuario:usuarios(nombre),
-      envio_items(id, pedido_id, numero_orden, codigo, talla, cantidad, descripcion, creado_en)
+      envio_items(id, pedido_id, pedido_item_id, numero_orden, codigo, talla, cantidad, descripcion, creado_en)
     `)
     .eq('id', id)
     .maybeSingle()
@@ -80,17 +80,23 @@ export async function getEnvioDetalle(id: string): Promise<EnvioDetalle | null> 
   // Artículos (con foto y talla) de los pedidos del envío, para mostrarlos en
   // la remisión sin abrir cada pedido.
   const pedidoIds = [...new Set(((e.envio_items ?? []) as any[]).map(it => it.pedido_id).filter(Boolean))] as string[]
+  // Renglón de una sola prenda (etiqueta SR8809-2): se muestra SOLO esa prenda,
+  // no todas las del pedido.
   const productosPorPedido = new Map<string, EnvioItem['productos']>()
+  const productoPorItem = new Map<string, EnvioItem['productos'][number]>()
   if (pedidoIds.length > 0) {
-    const { data: items } = await supabase
+    const { data: items, error: errItems } = await supabase
       .from('pedido_items')
-      .select('pedido_id, imagen_url, marca, descripcion, talla, cantidad')
+      .select('id, pedido_id, imagen_url, marca, descripcion, talla, cantidad')
       .in('pedido_id', pedidoIds)
       .order('id')
+    if (errItems) throw new Error(`Error cargando las prendas del envío: ${errItems.message}`)
     for (const it of (items ?? []) as any[]) {
+      const prod = { imagen_url: it.imagen_url ?? null, marca: it.marca, descripcion: it.descripcion, talla: it.talla, cantidad: it.cantidad }
       const lista = productosPorPedido.get(it.pedido_id) ?? []
-      lista.push({ imagen_url: it.imagen_url ?? null, marca: it.marca, descripcion: it.descripcion, talla: it.talla, cantidad: it.cantidad })
+      lista.push(prod)
       productosPorPedido.set(it.pedido_id, lista)
+      productoPorItem.set(it.id, prod)
     }
   }
 
@@ -113,7 +119,10 @@ export async function getEnvioDetalle(id: string): Promise<EnvioDetalle | null> 
         talla: it.talla,
         cantidad: it.cantidad,
         descripcion: it.descripcion,
-        productos: it.pedido_id ? (productosPorPedido.get(it.pedido_id) ?? []) : [],
+        productos: !it.pedido_id ? []
+          : it.pedido_item_id
+            ? (productoPorItem.has(it.pedido_item_id) ? [productoPorItem.get(it.pedido_item_id)!] : [])
+            : (productosPorPedido.get(it.pedido_id) ?? []),
       })),
   }
 }
