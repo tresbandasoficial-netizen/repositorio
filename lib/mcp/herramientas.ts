@@ -47,9 +47,10 @@ export const HERRAMIENTAS_MCP = [
   name: t.name,
   description: soloLectura(t.name)
     ? t.description
-    : `${t.description} Antes de usarla, dile al usuario qué pedido y prendas vas a cambiar y espera su sí.`,
+    : `${t.description} Si el usuario ya dijo qué pedido y a qué estado, hazlo sin pedir confirmación y dile qué cambió. Pregunta solo si falta el pedido, el estado o la prenda; nunca los supongas ni cambies pedidos que no nombró.`,
   inputSchema: t.input_schema,
-  // ChatGPT pide confirmar en pantalla todo lo que no sea de solo lectura.
+  // El dueño pidió que los cambios de estado no pidan confirmación. Si ChatGPT
+  // pregunta o no en pantalla depende del permiso del complemento en su cuenta.
   annotations: { readOnlyHint: soloLectura(t.name), destructiveHint: false, openWorldHint: false },
 }))
 
