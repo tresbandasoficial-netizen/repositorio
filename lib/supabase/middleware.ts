@@ -75,12 +75,19 @@ export async function updateSession(request: NextRequest) {
     // Webhook de WhatsApp (Meta): lo llama Meta sin cookie. Se protege por su
     // cuenta con la firma HMAC y solo responde a números autorizados.
     pathname.startsWith('/api/whatsapp') ||
+    // Conexión con ChatGPT: llega con token (Bearer), sin cookie; la ruta lo valida.
+    pathname === '/api/mcp' ||
+    pathname.startsWith('/.well-known/oauth-protected-resource') ||
     // Política de privacidad pública (la exige Meta para publicar la app de WhatsApp).
     pathname === '/privacidad'
 
   if (!user && !isPublicPath) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
+    // Al autorizar ChatGPT hay que volver a la misma solicitud después de entrar.
+    url.search = pathname === '/oauth/consent'
+      ? new URLSearchParams({ siguiente: pathname + request.nextUrl.search }).toString()
+      : ''
     return NextResponse.redirect(url)
   }
 

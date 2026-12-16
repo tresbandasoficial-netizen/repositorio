@@ -29,7 +29,7 @@ const PROP_PERIODO = {
   ...PROP_SEDE,
 } as const
 
-const HERRAMIENTAS: Anthropic.Tool[] = [
+export const HERRAMIENTAS: Anthropic.Tool[] = [
   {
     name: 'ventas',
     description: 'Total vendido, número de ventas y ticket promedio en un período, total y por sede.',
@@ -69,7 +69,7 @@ const HERRAMIENTAS: Anthropic.Tool[] = [
   },
 ]
 
-async function ejecutar(nombre: string, entrada: Record<string, unknown>): Promise<unknown> {
+export async function ejecutar(nombre: string, entrada: Record<string, unknown>): Promise<unknown> {
   const sede = entrada.sede ? String(entrada.sede) : undefined
   try {
     switch (nombre) {

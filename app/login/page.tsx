@@ -36,7 +36,9 @@ function LoginForm() {
       return
     }
 
-    router.push('/pedidos')
+    // Solo se vuelve a la autorización de ChatGPT; cualquier otro destino se ignora.
+    const siguiente = searchParams.get('siguiente') ?? ''
+    router.push(siguiente.startsWith('/oauth/consent?') ? siguiente : '/pedidos')
     router.refresh()
   }
 
