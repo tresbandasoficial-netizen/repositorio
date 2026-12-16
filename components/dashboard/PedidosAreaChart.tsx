@@ -41,20 +41,13 @@ function ventasDia(d: DatoDia, sede: SedeFiltro): number {
 }
 
 interface Props {
-  datos: DatoDia[]
-  datosPrevios?: DatoDia[]   // los 30 días ANTERIORES, para comparar
-  totalPedidos: number
-  totalVentas: number
-  desde: string
-  hasta: string
+  datos: DatoDia[]   // días del mes actual y del mes anterior completo
+  hoy: string        // YYYY-MM-DD en hora Colombia
 }
 
 type Metrica = 'ventas' | 'pedidos' | 'ticket'
 
-function labelFecha(fecha: string) {
-  const d = new Date(fecha + 'T12:00:00Z')
-  return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })
-}
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
 
 function formatCOP(v: number) {
   return `$ ${Math.round(v).toLocaleString('es-CO')}`
@@ -64,67 +57,66 @@ function formatValor(metrica: Metrica, v: number) {
 }
 
 // Estilo "información general": tarjetas de métricas arriba (con el cambio %
-// frente a los 30 días anteriores) y la gráfica de línea de la métrica elegida,
-// con el período anterior punteado para comparar.
-export function PedidosAreaChart({ datos, datosPrevios = [], desde, hasta }: Props) {
+// frente a los MISMOS días del mes anterior) y la gráfica día a día del mes
+// actual, con el mes anterior completo punteado para comparar.
+export function PedidosAreaChart({ datos, hoy }: Props) {
   const [metrica, setMetrica] = useState<Metrica>('ventas')
   const [sede, setSede] = useState<SedeFiltro>('ALL')
 
-  // ── Serie diaria del período actual (rellenando días sin ventas) ────────────
+  const [anio, mes, diaHoy] = hoy.split('-').map(Number)
+  const anioPrev = mes === 1 ? anio - 1 : anio
+  const mesPrev = mes === 1 ? 12 : mes - 1
+  const diasEnMes = (a: number, m: number) => new Date(Date.UTC(a, m, 0)).getUTCDate()
+  const diasMes = diasEnMes(anio, mes)
+  const diasMesPrev = diasEnMes(anioPrev, mesPrev)
+  const nombreMes = MESES[mes - 1]
+  const nombrePrev = MESES[mesPrev - 1]
+
+  // Serie del día 1 al `hastaDia` de un mes, rellenando los días sin ventas.
   // Los montos y conteos se toman de la sede elegida (o de todas).
   const mapaFechas = new Map(datos.map(d => [d.fecha, d]))
-  const dias: Array<{ fecha: string; label: string; pedidos: number; ventas: number }> = []
-  const inicio = new Date(desde + 'T12:00:00Z')
-  const fin = new Date(hasta + 'T12:00:00Z')
-  for (const d = new Date(inicio); d <= fin; d.setDate(d.getDate() + 1)) {
-    const f = d.toISOString().slice(0, 10)
-    const x = mapaFechas.get(f)
-    dias.push({ fecha: f, label: '', pedidos: x ? pedidosDia(x, sede) : 0, ventas: x ? ventasDia(x, sede) : 0 })
-  }
-  dias.forEach((d, i) => { d.label = i % 5 === 0 || i === dias.length - 1 ? labelFecha(d.fecha) : '' })
-
-  // ── Serie del período anterior, alineada por posición (día 1 con día 1…) ────
-  const prevOrdenado = [...datosPrevios].sort((a, b) => a.fecha.localeCompare(b.fecha))
-  const prevMapa = new Map(prevOrdenado.map(d => [d.fecha, d]))
-  const prevSerie: Array<{ pedidos: number; ventas: number; fecha: string }> = []
-  if (datosPrevios.length > 0) {
-    const pIni = new Date(desde + 'T12:00:00Z'); pIni.setDate(pIni.getDate() - dias.length)
-    for (let i = 0; i < dias.length; i++) {
-      const d = new Date(pIni); d.setDate(d.getDate() + i)
-      const f = d.toISOString().slice(0, 10)
-      const x = prevMapa.get(f)
-      prevSerie.push({ fecha: f, pedidos: x ? pedidosDia(x, sede) : 0, ventas: x ? ventasDia(x, sede) : 0 })
-    }
-  }
+  const serieMes = (a: number, m: number, hastaDia: number) =>
+    Array.from({ length: hastaDia }, (_, i) => {
+      const x = mapaFechas.get(`${a}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`)
+      return { pedidos: x ? pedidosDia(x, sede) : 0, ventas: x ? ventasDia(x, sede) : 0 }
+    })
+  const dias = serieMes(anio, mes, diaHoy)
+  const prevSerie = serieMes(anioPrev, mesPrev, diasMesPrev)
 
   const valorDia = (d: { pedidos: number; ventas: number }): number =>
     metrica === 'ventas' ? d.ventas
     : metrica === 'pedidos' ? d.pedidos
     : (d.pedidos > 0 ? Math.round(d.ventas / d.pedidos) : 0)
 
-  const serie = dias.map((d, i) => ({
-    ...d,
-    valor: valorDia(d),
+  const serie = Array.from({ length: Math.max(diasMes, diasMesPrev) }, (_, i) => ({
+    dia: i + 1,
+    label: i === 0 || (i + 1) % 5 === 0 ? String(i + 1) : '',
+    valor: dias[i] ? valorDia(dias[i]) : null,   // los días que faltan no se dibujan
     previo: prevSerie[i] ? valorDia(prevSerie[i]) : null,
-    fechaPrevia: prevSerie[i]?.fecha ?? null,
   }))
 
-  // ── Totales (de la sede elegida) y cambio % frente al período anterior ──────
-  const ventasSede  = dias.reduce((s, d) => s + d.ventas, 0)
-  const pedidosSede = dias.reduce((s, d) => s + d.pedidos, 0)
-  const ticketActual = pedidosSede > 0 ? Math.round(ventasSede / pedidosSede) : 0
-  const prevVentas  = prevSerie.reduce((s, d) => s + d.ventas, 0)
-  const prevPedidos = prevSerie.reduce((s, d) => s + d.pedidos, 0)
-  const prevTicket  = prevPedidos > 0 ? Math.round(prevVentas / prevPedidos) : 0
+  // ── Totales (de la sede elegida) y cambio % frente a los mismos días ────────
+  const sumar = (s: Array<{ pedidos: number; ventas: number }>): Record<Metrica, number> => {
+    const ventas = s.reduce((t, d) => t + d.ventas, 0)
+    const pedidos = s.reduce((t, d) => t + d.pedidos, 0)
+    return { ventas, pedidos, ticket: pedidos > 0 ? Math.round(ventas / pedidos) : 0 }
+  }
+  const actual = sumar(dias)
+  const corte = Math.min(diaHoy, diasMesPrev)
+  const prevCorte = sumar(prevSerie.slice(0, corte))
+  const prevTotal = sumar(prevSerie)
 
-  const cambio = (actual: number, previo: number): number | null =>
-    datosPrevios.length === 0 || previo === 0 ? null : ((actual - previo) / previo) * 100
-
-  const TARJETAS: Array<{ id: Metrica; titulo: string; valor: string; cambio: number | null }> = [
-    { id: 'ventas',  titulo: 'Total ventas',    valor: formatCOP(ventasSede),   cambio: cambio(ventasSede, prevVentas) },
-    { id: 'pedidos', titulo: 'Pedidos',         valor: String(pedidosSede),     cambio: cambio(pedidosSede, prevPedidos) },
-    { id: 'ticket',  titulo: 'Ticket promedio', valor: formatCOP(ticketActual), cambio: cambio(ticketActual, prevTicket) },
-  ]
+  const TARJETAS = ([
+    { id: 'ventas',  titulo: 'Total ventas' },
+    { id: 'pedidos', titulo: 'Pedidos' },
+    { id: 'ticket',  titulo: 'Ticket promedio' },
+  ] as Array<{ id: Metrica; titulo: string }>).map(t => ({
+    ...t,
+    valor: formatValor(t.id, actual[t.id]),
+    cambio: prevCorte[t.id] === 0 ? null : ((actual[t.id] - prevCorte[t.id]) / prevCorte[t.id]) * 100,
+    previoCorte: formatValor(t.id, prevCorte[t.id]),
+    previoTotal: formatValor(t.id, prevTotal[t.id]),
+  }))
 
   const ejeY = (v: number) =>
     metrica === 'pedidos' ? String(v)
@@ -135,7 +127,7 @@ export function PedidosAreaChart({ datos, datosPrevios = [], desde, hasta }: Pro
   return (
     <div className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
       <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-        <h2 className="text-sm font-bold text-gray-900">Información general — últimos 30 días</h2>
+        <h2 className="text-sm font-bold text-gray-900">{nombreMes} vs {nombrePrev.toLowerCase()}</h2>
         {/* Selector de sede: filtra tarjetas y gráfica al instante */}
         <div className="flex items-center gap-1 bg-gray-100 rounded-xl p-1">
           {SEDES_FILTRO.map(s => (
@@ -176,6 +168,14 @@ export function PedidosAreaChart({ datos, datosPrevios = [], desde, hasta }: Pro
                   </span>
                 )}
               </p>
+              <p className={`text-[11px] mt-1 ${activa ? 'text-blue-100' : 'text-gray-500'}`}>
+                {nombrePrev} 1–{corte}: <span className="font-semibold">{t.previoCorte}</span>
+              </p>
+              {corte < diasMesPrev && (
+                <p className={`text-[11px] ${activa ? 'text-blue-100' : 'text-gray-400'}`}>
+                  Mes completo: {t.previoTotal}
+                </p>
+              )}
             </button>
           )
         })}
@@ -194,36 +194,26 @@ export function PedidosAreaChart({ datos, datosPrevios = [], desde, hasta }: Pro
           <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={ejeY} width={54} />
           <Tooltip
             contentStyle={{ background: '#1e293b', border: 'none', borderRadius: '12px', color: '#f8fafc', fontSize: 12, padding: '8px 12px' }}
-            formatter={(v, name, item) => {
-              const p: any = item?.payload
-              if (name === 'previo') {
-                return [formatValor(metrica, Number(v) || 0), `Período anterior${p?.fechaPrevia ? ` (${labelFecha(p.fechaPrevia)})` : ''}`]
-              }
-              return [formatValor(metrica, Number(v) || 0), TARJETAS.find(t => t.id === metrica)?.titulo ?? '']
-            }}
+            formatter={(v, name) => [formatValor(metrica, Number(v) || 0), name === 'previo' ? nombrePrev : nombreMes]}
             labelFormatter={(_, payload) => {
               const p = payload?.[0]?.payload
-              return p ? labelFecha(p.fecha) : ''
+              return p ? `Día ${p.dia}` : ''
             }}
             cursor={{ stroke: '#3b82f6', strokeWidth: 1, strokeDasharray: '4 2' }}
           />
-          {/* Período anterior punteado, para comparar */}
-          {prevSerie.length > 0 && (
-            <Line type="linear" dataKey="previo" stroke="#93c5fd" strokeWidth={1.5} strokeDasharray="5 4" dot={false} activeDot={{ r: 3, fill: '#93c5fd' }} />
-          )}
+          {/* Mes anterior punteado, para comparar */}
+          <Line type="linear" dataKey="previo" stroke="#93c5fd" strokeWidth={1.5} strokeDasharray="5 4" dot={false} activeDot={{ r: 3, fill: '#93c5fd' }} />
           {/* Métrica elegida */}
-          <Area type="linear" dataKey="valor" stroke="#3b82f6" strokeWidth={2.5} fill="url(#gradMetrica)" dot={false} activeDot={{ r: 4, fill: '#3b82f6', stroke: '#fff', strokeWidth: 2 }} />
+          <Area type="linear" dataKey="valor" stroke="#3b82f6" strokeWidth={2.5} fill="url(#gradMetrica)" dot={diaHoy === 1 ? { r: 4, fill: '#3b82f6' } : false} activeDot={{ r: 4, fill: '#3b82f6', stroke: '#fff', strokeWidth: 2 }} />
         </ComposedChart>
       </ResponsiveContainer>
 
       <div className="flex items-center justify-between gap-2 flex-wrap mt-2">
         <div className="flex items-center gap-3 text-xs text-gray-400">
-          <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 rounded bg-blue-500 inline-block" /> {labelFecha(desde)} → {labelFecha(hasta)}</span>
-          {prevSerie.length > 0 && (
-            <span className="flex items-center gap-1.5">
-              <span className="w-4 border-t-2 border-dashed border-blue-300 inline-block" /> 30 días anteriores
-            </span>
-          )}
+          <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 rounded bg-blue-500 inline-block" /> {nombreMes} (1 al {diaHoy})</span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-4 border-t-2 border-dashed border-blue-300 inline-block" /> {nombrePrev} (mes completo)
+          </span>
         </div>
         <Link href="/estadisticas" className="inline-flex items-center gap-1 text-xs text-blue-600 hover:text-blue-800 font-semibold">
           Ver estadísticas completas <ArrowUpRight size={11} />

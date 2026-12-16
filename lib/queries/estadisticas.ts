@@ -57,8 +57,10 @@ export async function getEstadisticas(dias: number): Promise<Estadisticas> {
 
   const desde = new Date()
   desde.setDate(desde.getDate() - dias)
-  const desdeISO = desde.toISOString()
   const desdeFecha = fechaBogota(desde)
+  // Desde la medianoche de Colombia: cortar a la hora en que se abre la página
+  // dejaba el primer día incompleto.
+  const desdeISO = new Date(`${desdeFecha}T00:00:00-05:00`).toISOString()
   const hasta = fechaBogota(new Date())
 
   const [pedidosRes, pagosRes] = await Promise.all([
