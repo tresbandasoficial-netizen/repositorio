@@ -3,9 +3,10 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { getSesion, puedeAccederSede } from '@/lib/auth/acceso'
-import { puedeTransicionar } from '@/lib/domain/estados'
-import { EstadoPedido, METODO_PAGO_LABELS, METODOS_PAGO } from '@/types'
-import { crearFacturaAction, buscarPedidoFacturableAction } from '@/app/actions/facturacion'
+import { prendasDePedido } from '@/lib/pedidos/prendas'
+import { EstadoPedido, MetodoPago, METODO_PAGO_LABELS, METODOS_PAGO, metodosDeSede, metodosParaRol } from '@/types'
+import { crearFacturaUnificadaAction, getStockPedidosFacturarAction } from '@/app/actions/facturacion'
+import { cambiarEstadoInlineAction, cambiarEstadoPrendaAction, registrarPagoAction } from '@/app/actions/pedidos'
 import { crearDomicilioAction } from '@/app/actions/domicilios'
 import { hoyBogota } from '@/lib/utils/format'
 import { clientesConDeudaOculta } from '@/lib/auth/deuda-oculta'
@@ -56,17 +57,18 @@ function formatearContexto(pedidos: any[], deudaOculta: string[] = []) {
 
 async function buscarPedidoBase(numeroOrden: string) {
   const supabase = await createClient()
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('vista_pedidos_asesor')
-    .select('id, estado, total, total_pagado, sede_id, cliente_id')
+    .select('id, numero_orden, estado, total, total_pagado, sede_id, sede_codigo, cliente_id, cliente_nombre')
     .eq('numero_orden', numeroOrden.toUpperCase().trim())
-    .single()
+    .maybeSingle()
+  if (error) throw new Error(`No se pudo leer el pedido: ${error.message}`)
   return data
 }
 
 async function buscarPedidoDetalle(numeroOrden: string) {
   const supabase = await createClient()
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('pedidos')
     .select(`
       id, numero_orden, estado, total, tipo, tipo_entrega, direccion_entrega, notas,
@@ -74,14 +76,17 @@ async function buscarPedidoDetalle(numeroOrden: string) {
       sedes(codigo, nombre),
       clientes(nombre, telefono_normalizado),
       usuarios!pedidos_asesor_id_fkey(nombre),
-      pedido_items(marca, descripcion, talla, cantidad, precio_venta),
-      pagos(monto, metodo, fecha)
+      pedido_items(id, estado, marca, descripcion, talla, cantidad, precio_venta),
+      pagos(monto, metodo, fecha, anulado)
     `)
     .eq('numero_orden', numeroOrden.toUpperCase().trim())
     .maybeSingle()
 
+  if (error) throw new Error(`No se pudo leer el pedido: ${error.message}`)
   if (!data) return null
-  const totalPagado = ((data.pagos as any[]) ?? []).reduce((s: number, p: any) => s + p.monto, 0)
+  // Lo pagado sale de la vista: sin anulados y con los pagos de la factura.
+  const totalPagado = (await buscarPedidoBase(numeroOrden))?.total_pagado ?? 0
+  const pagosVigentes = ((data.pagos as any[]) ?? []).filter((p: any) => !p.anulado)
   const saldo = data.total - totalPagado
   const sede = Array.isArray(data.sedes) ? data.sedes[0] : data.sedes as any
   const cliente = Array.isArray(data.clientes) ? data.clientes[0] : data.clientes as any
@@ -105,10 +110,12 @@ async function buscarPedidoDetalle(numeroOrden: string) {
     cliente_nombre: cliente?.nombre ?? '',
     cliente_telefono: cliente?.telefono_normalizado ?? '',
     asesor: asesor?.nombre ?? '',
-    items: ((data.pedido_items as any[]) ?? [])
-      .map((i: any) => `${i.marca} ${i.descripcion}${i.talla ? ' T' + i.talla : ''} x${i.cantidad} = $${(i.precio_venta * i.cantidad).toLocaleString('es-CO')}`)
+    // Numeradas como las etiquetas (-1, -2…): por id.
+    prendas: [...((data.pedido_items as any[]) ?? [])]
+      .sort((a: any, b: any) => a.id.localeCompare(b.id))
+      .map((i: any, n: number) => `${n + 1}) [${i.estado}] ${i.marca ?? ''} ${i.descripcion}${i.talla ? ' T' + i.talla : ''} x${i.cantidad} = $${(i.precio_venta * i.cantidad).toLocaleString('es-CO')}`)
       .join(' | '),
-    pagos: oculta ? '' : ((data.pagos as any[]) ?? [])
+    pagos: oculta ? '' : pagosVigentes
       .map((p: any) => `$${p.monto.toLocaleString('es-CO')} (${p.metodo}) ${p.fecha}`)
       .join(' | '),
   }
@@ -122,22 +129,34 @@ async function ejecutarBuscarPedido(numeroOrden: string): Promise<string> {
   return JSON.stringify(d)
 }
 
-async function ejecutarCambiarEstado(numeroOrden: string, nuevoEstado: string): Promise<string> {
+// Estados y pagos pasan por las MISMAS acciones de las pantallas: así valen las
+// mismas reglas (sede, factura antes de entregar, prenda por prenda, caja
+// cerrada, cuenta según el método).
+async function ejecutarCambiarEstado(numeroOrden: string, nuevoEstado: string, prendas?: number[]): Promise<string> {
   const sesion = await getSesion()
   if (sesion.rol === 'visor') return 'No tienes permisos para cambiar estados.'
+  if (!ESTADOS_CHAT.includes(nuevoEstado as EstadoPedido)) return `Desde el chat no se puede pasar un pedido a "${nuevoEstado}".`
   const pedido = await buscarPedidoBase(numeroOrden)
   if (!pedido) return `Pedido ${numeroOrden} no encontrado.`
-  if (!puedeAccederSede(sesion, pedido.sede_id)) return 'Sin acceso a este pedido.'
-  if (!puedeTransicionar(pedido.estado as EstadoPedido, nuevoEstado as EstadoPedido, sesion.rol)) {
-    if (sesion.rol === 'asesor' && nuevoEstado === 'cancelado') return 'Solo el administrador puede cancelar pedidos.'
-    return `No se puede cambiar de "${pedido.estado}" a "${nuevoEstado}".`
-  }
+
   const supabase = await createClient()
-  const { error } = await supabase.rpc('cambiar_estado_pedido', {
-    p_pedido_id: pedido.id, p_nuevo_estado: nuevoEstado, p_usuario_id: sesion.id,
-  })
-  if (error) return `Error: ${error.message}`
-  return `Pedido ${numeroOrden} actualizado a "${nuevoEstado}".`
+  const lista = await prendasDePedido(supabase, pedido.id)
+  if (lista.length > 1 && nuevoEstado !== 'entregado') {
+    if (!prendas?.length) {
+      return `${numeroOrden} tiene ${lista.length} prendas y cada una lleva su estado. Pregunta cuáles cambiar (por número, o todas).`
+    }
+    const salida: string[] = []
+    for (const n of [...new Set(prendas)]) {
+      const prenda = lista[n - 1]
+      if (!prenda) { salida.push(`La prenda ${n} no existe.`); continue }
+      const r = await cambiarEstadoPrendaAction(pedido.id, prenda.id, nuevoEstado as EstadoPedido)
+      salida.push(r.ok ? `${r.ref} pasó a "${nuevoEstado}".` : `${numeroOrden}-${n}: ERROR, ${r.error}`)
+    }
+    return salida.join(' ')
+  }
+
+  const r = await cambiarEstadoInlineAction(pedido.id, pedido.estado as EstadoPedido, nuevoEstado as EstadoPedido)
+  return r.ok ? `Pedido ${numeroOrden} actualizado a "${nuevoEstado}".` : `ERROR: ${r.error}`
 }
 
 async function ejecutarRegistrarPago(numeroOrden: string, monto: number, metodo: string, notas: string): Promise<string> {
@@ -145,24 +164,28 @@ async function ejecutarRegistrarPago(numeroOrden: string, monto: number, metodo:
   if (sesion.rol === 'visor') return 'No tienes permisos para registrar pagos.'
   const pedido = await buscarPedidoBase(numeroOrden)
   if (!pedido) return `Pedido ${numeroOrden} no encontrado.`
-  if (!puedeAccederSede(sesion, pedido.sede_id)) return 'Sin acceso a este pedido.'
   if (pedido.estado === 'cancelado') return 'No se pueden registrar pagos en pedidos cancelados.'
+  const errMetodo = metodoInvalido(metodo, pedido.sede_codigo, sesion.rol)
+  if (errMetodo) return errMetodo
   const saldo = pedido.total - pedido.total_pagado
-  if (monto <= 0) return 'El monto debe ser mayor a cero.'
   if (monto > saldo) {
     // Clienta cuya deuda este usuario no debe ver: no se dice cuánto falta.
-    return clientesConDeudaOculta(sesion.id).includes((pedido as any).cliente_id)
+    return clientesConDeudaOculta(sesion.id).includes(pedido.cliente_id)
       ? 'El monto supera lo que falta por pagar de este pedido.'
       : `El monto supera el saldo ($${saldo.toLocaleString('es-CO')}).`
   }
-  const supabase = await createClient()
-  const { error } = await supabase.from('pagos').insert({
-    pedido_id: pedido.id, monto, metodo,
-    fecha: hoyBogota(),
-    notas: notas || null, asesor_id: sesion.id,
-  })
-  if (error) return `Error: ${error.message}`
-  return `Pago de $${monto.toLocaleString('es-CO')} registrado en ${numeroOrden} (${metodo}).`
+  const r = await registrarPagoAction(pedido.id, {
+    monto: Math.round(monto), metodo: metodo as MetodoPago, fecha: hoyBogota(), notas, cuenta_id: null,
+  }, true)
+  if (!r.ok) return `ERROR: ${r.error}`
+  return `Pago de $${monto.toLocaleString('es-CO')} registrado en ${numeroOrden} (${METODO_PAGO_LABELS[metodo as MetodoPago]}).`
+}
+
+// Método real (no crédito) y de los que ese rol puede elegir en la sede del pedido.
+function metodoInvalido(metodo: string, sedeCodigo: string, rol: string): string | null {
+  const permitidos: MetodoPago[] = metodosParaRol(metodosDeSede(sedeCodigo), rol).filter(m => m !== 'credito')
+  if (permitidos.includes(metodo as MetodoPago)) return null
+  return `Método de pago no válido para esa sede. Pregunta cuál fue: ${permitidos.map(m => METODO_PAGO_LABELS[m]).join(', ')}.`
 }
 
 async function ejecutarAgregarNota(numeroOrden: string, nota: string): Promise<string> {
@@ -172,36 +195,81 @@ async function ejecutarAgregarNota(numeroOrden: string, nota: string): Promise<s
   if (!pedido) return `Pedido ${numeroOrden} no encontrado.`
   if (!puedeAccederSede(sesion, pedido.sede_id)) return 'Sin acceso.'
   const supabase = await createClient()
+  // Se suma a la nota que ya tenga el pedido: nunca la borra.
+  const { data: actual, error: errNota } = await supabase.from('pedidos').select('notas').eq('id', pedido.id).single()
+  if (errNota) return `Error: ${errNota.message}`
+  const notaFinal = [actual.notas?.trim(), nota.trim()].filter(Boolean).join('\n')
   const { error } = await supabase.from('pedidos')
-    .update({ notas: nota.trim(), fecha_actualizacion: new Date().toISOString() })
+    .update({ notas: notaFinal, fecha_actualizacion: new Date().toISOString() })
     .eq('id', pedido.id)
   if (error) return `Error: ${error.message}`
-  return `Nota actualizada en ${numeroOrden}.`
+  return `Nota agregada en ${numeroOrden}.`
 }
 
-async function ejecutarCrearFactura(numeroOrden: string, diasVencimiento: number): Promise<string> {
+// Misma acción de la pantalla Facturar. Desde el chat solo entrega en tienda,
+// sin descuento ni envío; lo demás se hace en la pantalla.
+async function ejecutarCrearFactura(input: {
+  numeros_orden: string[]; pago_monto?: number; pago_metodo?: string; a_credito?: boolean; dias_vencimiento?: number
+}): Promise<string> {
   const sesion = await getSesion()
   if (sesion.rol === 'visor') return 'No tienes permisos para crear facturas.'
-  const busqueda = await buscarPedidoFacturableAction(numeroOrden)
-  if (!busqueda.ok) return `No se puede facturar: ${busqueda.error}`
+  const numeros = [...new Set((input.numeros_orden ?? []).map(n => n.toUpperCase().trim()))]
+  if (numeros.length === 0) return 'Falta el número del pedido.'
 
-  const dias = Math.max(1, diasVencimiento || 30)
-  // Anclado a mediodía UTC para que sumar días no corra la fecha por zona horaria.
-  const fechaVenc = new Date(hoyBogota() + 'T12:00:00Z')
-  fechaVenc.setUTCDate(fechaVenc.getUTCDate() + dias)
-  const fecha_vencimiento = fechaVenc.toISOString().slice(0, 10)
+  const pedidos: Array<NonNullable<Awaited<ReturnType<typeof buscarPedidoBase>>>> = []
+  for (const n of numeros) {
+    const p = await buscarPedidoBase(n)
+    if (!p) return `Pedido ${n} no encontrado.`
+    if (!puedeAccederSede(sesion, p.sede_id)) return `Sin acceso al pedido ${n}.`
+    pedidos.push(p)
+  }
+  const { sede_id, sede_codigo, cliente_id } = pedidos[0]
+  if (pedidos.some(p => p.cliente_id !== cliente_id || p.sede_id !== sede_id)) {
+    return 'Los pedidos deben ser del mismo cliente y la misma sede para ir en una factura.'
+  }
 
-  const result = await crearFacturaAction({
-    cliente_id:        busqueda.data.cliente_id,
-    pedido_ids:        [busqueda.data.pedido_id],
+  const saldo = pedidos.reduce((s, p) => s + Math.max(0, p.total - p.total_pagado), 0)
+  const monto = Math.round(input.pago_monto ?? 0)
+  if (monto < 0 || monto > saldo) return 'El pago no puede ser negativo ni superar lo que falta por pagar.'
+  if (monto > 0 && input.a_credito) return 'Con pago no se marca a crédito: lo que falte queda como saldo de la factura.'
+  if (monto > 0) {
+    const errMetodo = metodoInvalido(input.pago_metodo ?? '', sede_codigo, sesion.rol)
+    if (errMetodo) return errMetodo
+  }
+
+  const ids = pedidos.map(p => p.id)
+  const stock = (await getStockPedidosFacturarAction(ids, sede_id)).filter(s => s.sugerido)
+  if (stock.length > 0) {
+    return `No se facturó: ${stock.map(s => s.etiqueta).join(', ')} también está en el inventario y hay que decir si salió del stock. Factúralo en la pantalla Facturar.`
+  }
+
+  const venc = new Date(hoyBogota() + 'T12:00:00Z')
+  venc.setUTCDate(venc.getUTCDate() + Math.max(1, input.dias_vencimiento || 30))
+  const fecha_vencimiento = venc.toISOString().slice(0, 10)
+
+  const r = await crearFacturaUnificadaAction({
+    cliente_id,
+    sede_id,
+    pedido_ids: ids,
+    productos_nuevos: [],
     fecha_vencimiento,
-    notas:             '',
-    abono_inicial:     0,
-    metodo_abono:      'efectivo',
+    abonos: monto > 0 ? [{ monto, metodo: input.pago_metodo as MetodoPago, cuenta_id: null }] : [],
+    es_credito: !!input.a_credito,
+    envio: 0,
+    descuento: 0,
+    notas: '',
+    tipo_entrega: 'tienda',
+    mensajeria_entrega: null,
+    valor_entrega: 0,
+    quien_paga_entrega: null,
+    direccion_entrega: null,
+    articulo_entrega: null,
   })
+  if (!r.ok) return `ERROR al crear la factura: ${r.error}`
 
-  if (!result.ok) return `Error al crear factura: ${result.error}`
-  return `Factura creada para ${numeroOrden}. Vence el ${fecha_vencimiento}. ID: ${result.facturaId}`
+  const supabase = await createClient()
+  const { data: fac } = await supabase.from('facturas').select('numero_factura').eq('id', r.facturaId).maybeSingle()
+  return `Factura ${fac?.numero_factura ?? ''} creada para ${numeros.join(', ')}. El pedido quedó entregado. Vence el ${fecha_vencimiento}.`
 }
 
 async function ejecutarCrearDomicilio(params: {
@@ -240,7 +308,15 @@ async function ejecutarCrearDomicilio(params: {
 
 // ─── Definición de herramientas ───────────────────────────────────────────────
 
-const METODOS_ENUM = METODOS_PAGO as string[]
+const METODOS_ENUM = METODOS_PAGO.filter(m => m !== 'credito') as string[]
+
+// Cancelar queda por fuera: devuelve plata y puede anular la factura.
+const ESTADOS_CHAT: EstadoPedido[] = ['pendiente', 'comprado', 'usa', 'bucaramanga', 'santa_rosa', 'entregado']
+
+// Todo lo que guarda algo exige que el mensaje anterior haya terminado en
+// "¿Confirmas?" y que la respuesta sea un sí. Lo revisa el código, no el modelo.
+const SOLO_LECTURA = new Set(['buscar_pedido'])
+const ES_UN_SI = /^\s*(s[ií]|ok|okay|dale|listo|claro|correcto|confirm\w*|hazlo|h[aá]gale|de una)(?![\wáéíóúñ])/i
 
 const TOOLS: Anthropic.Tool[] = [
   {
@@ -256,15 +332,16 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'cambiar_estado',
-    description: 'Cambia el estado de un pedido.',
+    description: 'Cambia el estado de un pedido. Si tiene varias prendas, indica cuáles. No sirve para cancelar.',
     input_schema: {
       type: 'object' as const,
       properties: {
         numero_orden: { type: 'string' },
         nuevo_estado: {
           type: 'string',
-          enum: ['pendiente', 'comprado', 'listo', 'enviado', 'santa_rosa', 'entregado', 'cancelado'],
+          enum: ESTADOS_CHAT as string[],
         },
+        prendas: { type: 'array', items: { type: 'number' }, description: 'Números de prenda a cambiar (1, 2…), como salen en buscar_pedido. Obligatorio si el pedido tiene varias prendas.' },
       },
       required: ['numero_orden', 'nuevo_estado'],
     },
@@ -285,7 +362,7 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'agregar_nota',
-    description: 'Agrega o reemplaza la nota de un pedido.',
+    description: 'Agrega una nota al pedido, sin borrar la que ya tenga.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -297,14 +374,17 @@ const TOOLS: Anthropic.Tool[] = [
   },
   {
     name: 'crear_factura',
-    description: 'Crea una factura para un pedido. El pedido no debe estar ya facturado ni cancelado. Usa buscar_pedido primero si necesitas saber el estado.',
+    description: 'Crea la factura de uno o varios pedidos del mismo cliente y sede, con entrega EN TIENDA. El pedido queda entregado. Usa buscar_pedido primero para saber el saldo. Si queda saldo, hay que decir cómo pagó o que es a crédito.',
     input_schema: {
       type: 'object' as const,
       properties: {
-        numero_orden: { type: 'string', description: 'Número del pedido a facturar' },
+        numeros_orden: { type: 'array', items: { type: 'string' }, description: 'Pedidos a facturar' },
+        pago_monto: { type: 'number', description: 'Lo que paga el cliente al facturar, en pesos. Omitir si el pedido ya está pago o es a crédito.' },
+        pago_metodo: { type: 'string', enum: METODOS_ENUM },
+        a_credito: { type: 'boolean', description: 'true solo si el usuario dijo que el saldo queda a crédito' },
         dias_vencimiento: { type: 'number', description: 'Días hasta el vencimiento. Default: 30' },
       },
-      required: ['numero_orden'],
+      required: ['numeros_orden'],
     },
   },
   {
@@ -331,18 +411,21 @@ const TOOLS: Anthropic.Tool[] = [
 
 // ─── Loop agentic: ejecuta todas las herramientas hasta obtener respuesta final ─
 
-async function ejecutarHerramienta(nombre: string, input: any): Promise<string> {
+async function ejecutarHerramienta(nombre: string, input: any, confirmado: boolean): Promise<string> {
+  if (!SOLO_LECTURA.has(nombre) && !confirmado) {
+    return 'NO SE HIZO: falta la confirmación. Dile al usuario exactamente qué vas a hacer (pedido, cliente, valores) y termina con "¿Confirmas?".'
+  }
   switch (nombre) {
     case 'buscar_pedido':
       return ejecutarBuscarPedido(input.numero_orden)
     case 'cambiar_estado':
-      return ejecutarCambiarEstado(input.numero_orden, input.nuevo_estado)
+      return ejecutarCambiarEstado(input.numero_orden, input.nuevo_estado, input.prendas)
     case 'registrar_pago':
       return ejecutarRegistrarPago(input.numero_orden, input.monto, input.metodo, input.notas || '')
     case 'agregar_nota':
       return ejecutarAgregarNota(input.numero_orden, input.nota)
     case 'crear_factura':
-      return ejecutarCrearFactura(input.numero_orden, input.dias_vencimiento ?? 30)
+      return ejecutarCrearFactura(input)
     case 'crear_domicilio':
       return ejecutarCrearDomicilio(input)
     default:
@@ -362,9 +445,14 @@ Puedes hacer lo siguiente usando las herramientas disponibles:
 - Crear facturas para pedidos (crear_factura)
 - Crear domicilios sin factura para mandados, cambios o encargos (crear_domicilio)
 
-Cuando un domicilio es la entrega de una venta, NO uses crear_domicilio: el domicilio se crea automáticamente al facturar el pedido con entrega a domicilio. Usa crear_domicilio SOLO para mandados o encargos que no son una venta.
+REGLA PRINCIPAL: antes de guardar cualquier cosa, busca el pedido, di exactamente qué vas a hacer (número, cliente, prendas, valores, método de pago) y termina con "¿Confirmas?". Ejecuta solo cuando el usuario responda que sí. Si responde con un cambio, vuelve a decir cómo queda y pregunta otra vez. Nunca digas que algo quedó hecho si la herramienta no lo confirmó; si devuelve un error, dilo tal cual.
+Si falta un dato (método de pago, cuánto pagó, qué prenda), pregúntalo: no lo adivines.
 
-Estados del pedido: pendiente → comprado → listo → enviado / santa_rosa → entregado. cancelado es irreversible.
+Facturar: el pedido queda entregado. Si hay saldo, pregunta cuánto paga y por qué medio, o si queda a crédito. Desde el chat solo se factura con entrega en tienda y sin descuento: si es domicilio, envío o lleva descuento, dile que lo haga en la pantalla Facturar. Usa crear_domicilio SOLO para mandados o encargos que no son una venta.
+
+No puedes cancelar pedidos, anular facturas ni borrar o modificar pagos: eso se hace en la pantalla del pedido o de la factura.
+
+Estados del pedido: pendiente → comprado → usa (en camino desde Estados Unidos) → bucaramanga (llegó a Bucaramanga) → santa_rosa (llegó a Santa Rosa) → entregado. Un pedido con varias prendas lleva un estado por prenda: TR8809-2 es la prenda 2 del pedido TR8809.
 
 Métodos de pago disponibles: ${METODOS_PAGO.map(m => `${m} (${METODO_PAGO_LABELS[m]})`).join(', ')}.
 
@@ -443,6 +531,9 @@ export async function chatAsistenteAction(
     ? TOOLS.filter(t => t.name === 'buscar_pedido')
     : TOOLS
 
+  const anterior = historial[historial.length - 1]
+  const confirmado = anterior?.role === 'assistant' && /¿\s*confirmas/i.test(anterior.content) && ES_UN_SI.test(pregunta)
+
   const mensajes: Anthropic.MessageParam[] = [
     { role: 'user', content: `Contexto (${hoy}):\n${ctx}` },
     { role: 'assistant', content: 'Entendido, tengo el contexto. ¿En qué te ayudo?' },
@@ -467,7 +558,8 @@ export async function chatAsistenteAction(
 
       for (const block of response.content) {
         if (block.type !== 'tool_use') continue
-        const resultado = await ejecutarHerramienta(block.name, block.input as any)
+        const resultado = await ejecutarHerramienta(block.name, block.input as any, confirmado)
+          .catch((e: unknown) => `ERROR: ${e instanceof Error ? e.message : String(e)}`)
         toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: resultado })
       }
 
@@ -479,7 +571,7 @@ export async function chatAsistenteAction(
         max_tokens: 1500,
         system: SYSTEM,
         messages: mensajes,
-        tools: TOOLS,
+        tools: herramientas,
         tool_choice: { type: 'auto' },
       })
       turnos++

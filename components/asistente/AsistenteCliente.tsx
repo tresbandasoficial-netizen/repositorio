@@ -294,7 +294,7 @@ export function AsistenteCliente({ rol }: { rol: string }) {
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col" style={{ minHeight: 480 }}>
           <div className="px-5 py-4 border-b border-gray-100 bg-gray-50">
             <p className="text-sm font-bold text-gray-900">Chat con tus pedidos</p>
-            <p className="text-xs text-gray-400 mt-0.5">Pregúntale lo que quieras sobre los pedidos pendientes</p>
+            <p className="text-xs text-gray-400 mt-0.5">Pregunta o pídele cambios: estados, abonos, notas y facturas. Siempre te pide confirmar.</p>
           </div>
 
           {/* Mensajes */}
@@ -303,13 +303,13 @@ export function AsistenteCliente({ rol }: { rol: string }) {
               <div className="text-center py-8 space-y-3">
                 <BotIcon />
                 <p className="text-sm text-gray-500 max-w-xs mx-auto">
-                  Hola. Tengo acceso a todos tus pedidos pendientes. ¿Qué quieres saber?
+                  Hola. Puedo consultar tus pedidos, cambiarles el estado y facturarlos. ¿Qué necesitas?
                 </p>
                 <div className="flex flex-col gap-2">
                   {[
                     '¿Cuáles pedidos llevan más de 5 días?',
                     '¿Cuánto saldo hay pendiente en total?',
-                    '¿Hay pedidos en estado enviado sin confirmar?',
+                    'Factura el pedido TR…',
                   ].map(s => (
                     <button
                       key={s}
