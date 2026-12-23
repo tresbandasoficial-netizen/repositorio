@@ -37,15 +37,17 @@ export default async function ConsentPage({
         <div>
           <p className="font-semibold text-gray-900">Podrá</p>
           <ul className="list-disc ml-5 mt-1 space-y-0.5">
-            <li>Ver pedidos, ventas, inventario y cartera, con nombres de clientes y lo que deben</li>
-            <li>Cambiar el estado de los pedidos</li>
+            <li>Ver todos los datos del sistema: pedidos, clientes, pagos, cuentas, gastos, inventario y cartera</li>
+            <li>Cambiar, crear o borrar esos datos, sin pedir confirmación</li>
+            <li>Cada cambio queda registrado</li>
           </ul>
         </div>
         <div>
           <p className="font-semibold text-gray-900">No está incluido</p>
           <ul className="list-disc ml-5 mt-1 space-y-0.5">
-            <li>Tu contraseña ni los saldos de las cuentas</li>
-            <li>Facturar, tocar pagos, cancelar o borrar</li>
+            <li>Contraseñas y usuarios de inicio de sesión</li>
+            <li>La copia de seguridad de los pagos</li>
+            <li>Cambiar la estructura de la base (crear o borrar tablas)</li>
           </ul>
         </div>
         <p className="text-xs text-gray-500">Lo que consultes desde ChatGPT le llega a OpenAI. Conecta solo si tú lo pediste.</p>

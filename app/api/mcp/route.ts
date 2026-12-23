@@ -51,7 +51,9 @@ export async function POST(request: NextRequest) {
         instructions:
           'Sistema de Tres Bandas, tienda de ropa y tenis en Colombia: Bucaramanga (TR), Santa Rosa (SR) y Cúcuta (CR). ' +
           'Valores en pesos colombianos. Responde en español y nunca inventes cifras. ' +
-          'TR8809-2 es la prenda 2 del pedido TR8809. Facturar, abonar y cancelar se hacen en la página.',
+          'TR8809-2 es la prenda 2 del pedido TR8809. ' +
+          'Tienes acceso total a los datos con consultar_datos (leer) y modificar_datos (cambiar). ' +
+          'Antes de cambiar algo, consulta el registro exacto y cambia solo lo que el usuario pidió.',
       })
     }
     case 'ping':
@@ -61,7 +63,7 @@ export async function POST(request: NextRequest) {
     case 'tools/call': {
       const nombre = String(m.params?.name ?? '')
       const entrada = (m.params?.arguments ?? {}) as Record<string, unknown>
-      const r = await conToken(token, () => llamarHerramienta(nombre, entrada))
+      const r = await conToken(token, () => llamarHerramienta(nombre, entrada, usuarioId))
       console.log('[mcp]', nombre, usuarioId, r.error ? 'error' : 'ok')
       return respuesta(m.id, { content: [{ type: 'text', text: r.texto }], isError: r.error })
     }
