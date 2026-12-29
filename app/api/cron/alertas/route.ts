@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getResend, EMAIL_FROM } from '@/lib/email/resend'
 import { alertaEmailHtml, alertaEmailSubject } from '@/lib/email/template'
 
@@ -19,7 +19,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const supabase = await createClient()
+  // El cron llega sin sesión: con el cliente normal entraba como usuario anónimo
+  // (y no podía marcar email_enviado). Va con el cliente de servicio.
+  const supabase = createAdminClient()
 
   // Detectar alertas nuevas y crear notificaciones en DB
   const { data: nuevas, error } = await supabase.rpc('procesar_alertas')

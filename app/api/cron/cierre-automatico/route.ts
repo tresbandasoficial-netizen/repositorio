@@ -63,15 +63,30 @@ export async function GET(req: NextRequest) {
   const yaCerradas = new Set((yaCerradasRaw ?? []).map((c: { sede_id: string }) => c.sede_id))
 
   let creadas = 0
+  let fallidas = 0
   for (const sede of sedes as Array<{ id: string }>) {
     if (yaCerradas.has(sede.id)) continue
 
     // Snapshot del flujo del día de la sede (mismas columnas que el cierre manual).
-    const { data: flujo } = await supabase
+    const { data: flujo, error: errFlujo } = await supabase
       .from('flujo_caja_diario')
       .select('*')
       .eq('fecha', hoy)
       .eq('sede_id', sede.id)
+
+    // Sin datos del día no se cierra: un cierre en $0 parece un día sin ventas.
+    if (errFlujo) {
+      console.error('[cron/cierre] no se pudo leer el flujo del día:', sede.id, errFlujo.message)
+      fallidas++
+      continue
+    }
+    // La vista trae una fila por cuenta aunque no haya movimiento; si la sede
+    // tiene cuentas y no llegó ninguna, la vista no cubre esa fecha.
+    if (!flujo || flujo.length === 0) {
+      console.error('[cron/cierre] la vista no trae filas para', hoy, sede.id)
+      fallidas++
+      continue
+    }
 
     type FlujoRow = {
       cuenta_id: string
@@ -134,5 +149,5 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ cerradas: creadas, domicilios: domiciliosCerrados })
+  return NextResponse.json({ cerradas: creadas, fallidas, domicilios: domiciliosCerrados })
 }
